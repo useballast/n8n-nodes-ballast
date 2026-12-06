@@ -1,0 +1,311 @@
+{
+  "name": "Sync new leads from Google Sheets to a Ballast cold email campaign",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Google Sheets -> Ballast Campaign Sync\nPolls a Google Sheet for new leads, upserts each lead into Ballast, enrolls them directly into a target campaign (respecting suppressions & active-contact caps), and writes the sync status back to the sheet.\n\n### Sheet Columns Expected\n`email`, `first_name`, `last_name`, `company`, `title`, `website`, `ballast_status`, `ballast_lead_id`\n\n### Setup Steps\n1. Connect your **Google Sheets** credential and pick your spreadsheet & sheet tab in both Google Sheets nodes.\n2. Open **Workflow Settings** and paste your `ballast_campaign_id`.\n3. Create an **HTTP Header Auth** credential with Name `Authorization` and Value `Bearer YOUR_BALLAST_API_KEY` (from Ballast -> Settings -> API Keys).\n4. Activate the workflow.",
+        "height": 380,
+        "width": 380,
+        "color": 4
+      },
+      "id": "sticky-overview",
+      "name": "Sticky Note - Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Read & Filter Unsynced Rows\nChecks every 15 minutes and keeps only rows with a valid-looking email where `ballast_status` is still blank.",
+        "height": 150,
+        "width": 620,
+        "color": 7
+      },
+      "id": "sticky-step1",
+      "name": "Sticky Note - Step 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Upsert & Enroll in Ballast\nOne `POST /api/v1/leads/upsert` call creates/updates the contact and adds them to your campaign (automatically skipping suppressed or already-enrolled addresses).",
+        "height": 150,
+        "width": 480,
+        "color": 6
+      },
+      "id": "sticky-step2",
+      "name": "Sticky Note - Step 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        880,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Write Status Back to Sheet\nRecords `enrolled` (or skip reason) and the Ballast lead ID on the matching row so leads are never synced twice.",
+        "height": 150,
+        "width": 340,
+        "color": 5
+      },
+      "id": "sticky-step3",
+      "name": "Sticky Note - Step 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1420,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "schedule-poll",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "campaign-id",
+              "name": "ballast_campaign_id",
+              "value": "YOUR_BALLAST_CAMPAIGN_ID",
+              "type": "string"
+            },
+            {
+              "id": "if-exists",
+              "name": "if_exists",
+              "value": "update",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "workflow-settings",
+      "name": "Workflow Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "options": {}
+      },
+      "id": "read-sheet",
+      "name": "Read Leads from Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-email",
+              "leftValue": "={{ String($json.email || '').trim() }}",
+              "rightValue": "@",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "cond-unsynced",
+              "leftValue": "={{ String($json.ballast_status || '').trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-unsynced",
+      "name": "Filter Unsynced Leads",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ballast.to/api/v1/leads/upsert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ email: String($json.email || '').trim(), firstName: $json.first_name || undefined, lastName: $json.last_name || undefined, company: $json.company || undefined, title: $json.title || undefined, website: $json.website || undefined, ifExists: $('Workflow Settings').first().json.if_exists || 'update', campaignId: $('Workflow Settings').first().json.ballast_campaign_id }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "upsert-ballast",
+      "name": "Upsert Lead & Enroll in Ballast",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1140,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $json.lead?.email || $('Filter Unsynced Leads').item.json.email }}",
+            "ballast_status": "={{ $json.campaign?.added ? 'enrolled' : ($json.campaign?.skipped || $json.result || 'synced') }}",
+            "ballast_lead_id": "={{ $json.lead?.id || '' }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "update-sheet",
+      "name": "Mark Row Synced in Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1440,
+        280
+      ]
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Workflow Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow Settings": {
+      "main": [
+        [
+          {
+            "node": "Read Leads from Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Leads from Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Filter Unsynced Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Unsynced Leads": {
+      "main": [
+        [
+          {
+            "node": "Upsert Lead & Enroll in Ballast",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Upsert Lead & Enroll in Ballast": {
+      "main": [
+        [
+          {
+            "node": "Mark Row Synced in Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
