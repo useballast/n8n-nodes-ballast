@@ -80,6 +80,14 @@ Perform operations across your Ballast workspace.
 
 ---
 
+## Ready-to-Import Workflow Templates
+
+Import any JSON file below via **Workflows > Import from File** in n8n (works on both n8n Cloud and self-hosted):
+
+* **[Cold Email Reply Triage (OpenAI GPT-4o-mini + Slack)](templates/cold-email-reply-triage.json)** — receives `lead.replied` webhooks, classifies replies (`interested`, `objection`, `not_now`, `unsubscribe`, `ooo`), auto-suppresses opt-outs, applies labels in Ballast, and pings Slack only on warm replies. Uses standard n8n HTTP Request / OpenAI / Slack nodes so it runs on n8n Cloud today without waiting for verified community node rollout.
+
+---
+
 ## Common Workflows
 
 ### 1. Ingest Scraped Leads into a Sequence
