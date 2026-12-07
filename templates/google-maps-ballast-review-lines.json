@@ -1,0 +1,921 @@
+{
+  "name": "Google Maps leads with review-based AI first lines in Ballast",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Find local businesses for a Ballast campaign",
+        "formDescription": "Search Google Maps, keep the well-reviewed businesses with an email on their website, and add them to your Ballast campaign with a first line based on their reviews.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Type of business",
+              "placeholder": "dentist",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "City and country",
+              "placeholder": "Austin, USA",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "How many businesses",
+              "fieldType": "number",
+              "placeholder": "20",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Ballast campaign ID",
+              "placeholder": "Copy it from the campaign page in Ballast",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1bb554cc-f0ae-426a-a4bf-924871500b0e",
+      "name": "Describe the businesses",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a9c87dfc-45e8-4cf3-ad0c-8cb78f9b91ab",
+              "name": "offer",
+              "type": "string",
+              "value": "We build online booking for dental clinics so patients can book without calling."
+            },
+            {
+              "id": "b5a9674f-563c-4a11-9dc2-7386ffd04448",
+              "name": "min_rating",
+              "type": "number",
+              "value": 4.3
+            },
+            {
+              "id": "aadc6ed5-f376-4bad-8946-1cbe43197a98",
+              "name": "min_reviews",
+              "type": "number",
+              "value": 20
+            },
+            {
+              "id": "cf2ca4b8-f9d1-434e-8423-6c060e098e90",
+              "name": "review_language",
+              "type": "string",
+              "value": "en"
+            },
+            {
+              "id": "29afd2e9-fe54-4685-8457-d3b6aa9bcd5d",
+              "name": "email_language",
+              "type": "string",
+              "value": "English"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "e94c36ec-a1c0-4e2d-a149-4b838bb75281",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Apify Google Maps Scraper input. Only places with a website, since emails come from websites,\n// and no reviewer names: we quote what customers say, never who said it.\nconst s = $input.first().json;\nconst places = Math.min(Math.max(parseInt(s['How many businesses'], 10) || 20, 1), 200);\n\nreturn [{\n  json: {\n    ...s,\n    places,\n    apify_input: {\n      searchStringsArray: [String(s['Type of business']).trim()],\n      locationQuery: String(s['City and country']).trim(),\n      maxCrawledPlacesPerSearch: places,\n      language: s.review_language || 'en',\n      website: 'withWebsite',\n      skipClosedPlaces: true,\n      scrapeContacts: true,\n      maxReviews: 15,\n      reviewsSort: 'newest',\n      scrapeReviewsPersonalData: false,\n    },\n  },\n}];\n"
+      },
+      "id": "fefda685-b1bd-4235-9df8-ad14b327a629",
+      "name": "Build Apify input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/compass~crawler-google-places/runs",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "waitForFinish",
+              "value": "60"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.apify_input) }}",
+        "options": {}
+      },
+      "id": "3bd70aa2-aad3-4d8b-8f80-e899dd74c886",
+      "name": "Apify: start Google Maps run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "17bf4b6c-daae-4197-b93f-1939642b4e4c",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "RUNNING",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cd86053b-297b-47f8-acaf-dfadd95b7afd",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "READY",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "99db4d7c-6ce7-4a57-a7dc-956174fbb600",
+      "name": "Still running?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "id": "681e0ecc-4dac-449b-b21b-84900e5b77c6",
+      "name": "Wait 30 seconds",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        200
+      ],
+      "webhookId": "f8ca8c84-9057-4338-a0fd-00e5936201eb"
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $json.data.id }}",
+        "options": {}
+      },
+      "id": "36311a1c-48aa-4c36-84c3-abff3ec11d2f",
+      "name": "Apify: check the run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a041f1a-2d1c-4c40-9c09-08482eb6f397",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "SUCCEEDED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1f819497-0131-40a4-a574-b8967b593c39",
+      "name": "Finished well?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=The Google Maps run ended as {{ $json.data.status }}. Open it in Apify: https://console.apify.com/view/runs/{{ $json.data.id }}"
+      },
+      "id": "37dfecf6-9c8c-4c35-a302-a68323872403",
+      "name": "Stop: the Apify run failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "url": "=https://api.apify.com/v2/datasets/{{ $json.data.defaultDatasetId }}/items",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "clean",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4b317cf1-d737-4da4-98a7-8d3e93694de6",
+      "name": "Apify: get the places",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Free filters before any AI call:\n// - an email was found on their website, preferably on their own domain (not gmail.com etc.)\n// - open, rated at least min_rating with at least min_reviews reviews\n// - not a chain: a name or website that shows up more than once in the results is dropped\n// - at least one 4 or 5 star review with something to say (40+ characters)\nconst settings = $('Settings').first().json;\nconst places = $input.all().map((i) => i.json).filter((p) => p && p.title);\n\nconst host = (u) => {\n  try { return new URL(/^https?:/i.test(u) ? u : 'https://' + u).hostname.replace(/^www\\./, '').toLowerCase(); } catch { return ''; }\n};\nconst count = (key) => places.reduce((m, p) => m.set(key(p), (m.get(key(p)) || 0) + 1), new Map());\nconst byName = count((p) => p.title.trim().toLowerCase());\nconst bySite = count((p) => host(p.website));\nconst FREE_MAIL = /@(gmail|yahoo|hotmail|outlook|live|icloud|aol|gmx|proton|protonmail|yandex|mail)\\./i;\n\nconst out = [];\nfor (const p of places) {\n  if (p.permanentlyClosed || p.temporarilyClosed) continue;\n  if (byName.get(p.title.trim().toLowerCase()) > 1 || bySite.get(host(p.website)) > 1) continue;\n  if ((p.totalScore || 0) < settings.min_rating || (p.reviewsCount || 0) < settings.min_reviews) continue;\n\n  const site = host(p.website);\n  const emails = [...new Set((p.emails || []).map((e) => String(e).trim().toLowerCase()))].filter((e) => /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/.test(e));\n  const email = emails.find((e) => site && e.endsWith('@' + site)) || emails.find((e) => !FREE_MAIL.test(e)) || emails[0];\n  if (!email) continue;\n\n  const reviews = (p.reviews || [])\n    .filter((r) => (r.stars || 0) >= 4 && String(r.text || '').trim().length >= 40)\n    .slice(0, 8)\n    .map((r) => String(r.text).replace(/\\s+/g, ' ').trim().slice(0, 600));\n  if (!reviews.length) continue;\n\n  out.push({\n    json: {\n      email,\n      company: p.title.trim(),\n      category: p.categoryName || '',\n      city: p.city || '',\n      country: p.countryCode || '',\n      website: p.website || '',\n      phone: p.phone || '',\n      rating: p.totalScore,\n      reviews_count: p.reviewsCount,\n      reviews,\n    },\n  });\n}\nreturn out;\n"
+      },
+      "id": "570f4b95-9786-4ee0-9fab-0f37d8e3822d",
+      "name": "Pick businesses worth emailing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "lead",
+        "operation": "getAll",
+        "page": 1,
+        "pageSize": 10,
+        "search": "={{ $json.email }}"
+      },
+      "id": "dc2e2431-217e-4779-9363-d05ad5fa6845",
+      "name": "Ballast: already a lead?",
+      "type": "n8n-nodes-ballast.ballast",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Drop businesses whose address is already a lead in Ballast: in a campaign, or opted out before.\nconst businesses = $('Pick businesses worth emailing').all();\nconst lookups = $input.all();\nreturn businesses\n  .filter((b, i) => !(Number(lookups[i]?.json?.total) > 0))\n  .map((b) => ({ json: b.json }));\n"
+      },
+      "id": "0d516d7c-d6ba-422c-977a-9769f276d370",
+      "name": "Skip businesses already in Ballast",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Business: {{ $json.company }} ({{ $json.category }}, {{ $json.city }})\nRating: {{ $json.rating }} from {{ $json.reviews_count }} reviews\n\nRecent 4 and 5 star reviews:\n{{ $json.reviews.map((r, i) => (i + 1) + '. ' + r).join('\\n') }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You write the opening line of a cold email to a local business, based on what its customers say.\n\nWhat we sell: {{ $('Settings').first().json.offer }}\nWrite the line in {{ $('Settings').first().json.email_language }}.\n\nReturn JSON with:\n- evidence: 4 to 20 words copied exactly from ONE of the reviews, in the review's own language, about something specific customers value (speed, a service, how they were treated, a detail of the place). Copy it with no changes. Skip vague praise such as \"great service\" or \"highly recommend\". Leave it empty if no review says anything specific.\n- first_line: one sentence of at most 25 words, written to the business, about what that evidence says, for example what customers keep mentioning. No compliments of your own (great, impressive, love, amazing), no \"I noticed\" or \"I came across\", no exclamation marks, no reviewer names, no star ratings, no mention of what we sell. Leave it empty when evidence is empty.\n\nNever state anything the reviews don't say."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "41c94902-0e36-41e6-905b-64c14e53efb8",
+      "name": "AI: first line from a review",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        2200,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "66923be4-68bc-4273-a940-9ca816121046",
+      "name": "OpenAI model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"evidence\": \"fit me in the same afternoon when I cracked a tooth\",\n  \"first_line\": \"Patients keep mentioning that you fit them in the same afternoon when something breaks.\"\n}"
+      },
+      "id": "9eac333b-c76d-48a3-aa94-6f9fe0f19122",
+      "name": "Evidence and line",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        2420,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The fact-check. A line passes only when the sentence it is based on really is on their website.\nfunction checkLine(line, evidence, pageText) {\n  const norm = (s) => String(s || '').toLowerCase().replace(/[‘’]/g, \"'\").replace(/[“”]/g, '\"').replace(/\\s+/g, ' ').trim();\n  const words = (s) => new Set(norm(s).match(/[a-z0-9]{5,}/g) || []);\n  const problems = [];\n  if (!line) return problems;\n  if (evidence.length < 20 || !norm(pageText).includes(norm(evidence))) problems.push('The evidence is not copied word for word from their website.');\n  if (line.split(/\\s+/).length > 25) problems.push('The line is longer than 25 words.');\n  if (/\\b(great|impressive|amazing|love|awesome|incredible|fantastic|inspiring)\\b/i.test(line)) problems.push('The line pays a compliment.');\n  if (/\\bI (noticed|came across|saw|was looking)\\b/i.test(line)) problems.push('The line starts from \"I noticed\" or similar.');\n  if (/[!\\u2014]/.test(line)) problems.push('The line has an exclamation mark or a long dash.');\n  const ev = words(evidence);\n  if (![...words(line)].some((w) => ev.has(w))) problems.push('The line is not about the evidence.');\n  return problems;\n}\n\nconst biz = $('Skip businesses already in Ballast').item.json;\nconst ai = $json.output || {};\nconst line = String(ai.first_line || '').trim();\nconst evidence = String(ai.evidence || '').trim();\n// The quote must come from one review, not stitched across two.\nconst source = biz.reviews.find((r) => r.toLowerCase().replace(/\\s+/g, ' ').includes(evidence.toLowerCase().replace(/\\s+/g, ' '))) || '';\nconst problems = checkLine(line, evidence, source || biz.reviews.join('\\n'));\nif (line && !source) problems.push('The evidence is not copied from a single review.');\n\nreturn { json: { ...biz, evidence, first_line: line, passed: problems.length === 0, problems: [...new Set(problems)].join(' ') } };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "3a798a01-1649-4a0a-8582-ec152a0ae972",
+      "name": "Fact-check the first line",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5fd7d70a-8c23-49cc-8135-c8d2d9f81f30",
+              "leftValue": "={{ $json.passed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ba880f7e-d11f-49ab-ab1c-6bcdfed0e928",
+      "name": "Line passed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Reviews:\n{{ $json.reviews.map((r, i) => (i + 1) + '. ' + r).join('\\n') }}\n\nEarlier line: {{ $json.first_line }}\nEvidence it used: {{ $json.evidence }}\nWhat failed: {{ $json.problems }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You fix the opening line of a cold email to a local business. The earlier try failed a fact-check.\nWrite the line in {{ $('Settings').first().json.email_language }}.\n\nReturn JSON with:\n- evidence: 4 to 20 words copied exactly from ONE review, with no changes.\n- first_line: one sentence of at most 25 words about what that evidence says. No compliments, no \"I noticed\" or \"I came across\", no exclamation marks, no reviewer names, no mention of what we sell.\n\nFix every problem listed. If no review says anything specific, return both fields empty."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "6ab53b91-d7fd-49cc-9661-fd17b0e4be17",
+      "name": "AI: rewrite once",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        2860,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"evidence\": \"fit me in the same afternoon when I cracked a tooth\",\n  \"first_line\": \"Patients keep mentioning that you fit them in the same afternoon when something breaks.\"\n}"
+      },
+      "id": "cb376c59-85cd-41c1-9c27-4f87e472291c",
+      "name": "Evidence and line (rewrite)",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        3040,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The fact-check. A line passes only when the sentence it is based on really is on their website.\nfunction checkLine(line, evidence, pageText) {\n  const norm = (s) => String(s || '').toLowerCase().replace(/[‘’]/g, \"'\").replace(/[“”]/g, '\"').replace(/\\s+/g, ' ').trim();\n  const words = (s) => new Set(norm(s).match(/[a-z0-9]{5,}/g) || []);\n  const problems = [];\n  if (!line) return problems;\n  if (evidence.length < 20 || !norm(pageText).includes(norm(evidence))) problems.push('The evidence is not copied word for word from their website.');\n  if (line.split(/\\s+/).length > 25) problems.push('The line is longer than 25 words.');\n  if (/\\b(great|impressive|amazing|love|awesome|incredible|fantastic|inspiring)\\b/i.test(line)) problems.push('The line pays a compliment.');\n  if (/\\bI (noticed|came across|saw|was looking)\\b/i.test(line)) problems.push('The line starts from \"I noticed\" or similar.');\n  if (/[!\\u2014]/.test(line)) problems.push('The line has an exclamation mark or a long dash.');\n  const ev = words(evidence);\n  if (![...words(line)].some((w) => ev.has(w))) problems.push('The line is not about the evidence.');\n  return problems;\n}\n\n// Second and last try. Still failing: the line stays empty and your campaign uses the fallback\n// in {{first_line|...}}. No line beats a made-up one.\nconst biz = $('Fact-check the first line').item.json;\nconst ai = $json.output || {};\nlet line = String(ai.first_line || '').trim();\nlet evidence = String(ai.evidence || '').trim();\nconst source = biz.reviews.find((r) => r.toLowerCase().replace(/\\s+/g, ' ').includes(evidence.toLowerCase().replace(/\\s+/g, ' '))) || '';\nconst problems = checkLine(line, evidence, source || biz.reviews.join('\\n'));\nif (line && !source) problems.push('The evidence is not copied from a single review.');\nif (problems.length) {\n  line = '';\n  evidence = '';\n}\n\nreturn { json: { ...biz, evidence, first_line: line, passed: true, problems: problems.join(' ') } };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "5387f0ad-2921-485d-a738-8b26f78ecafa",
+      "name": "Fact-check the rewrite",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "lead",
+        "operation": "create",
+        "email": "={{ $json.email }}",
+        "company": "={{ $json.company }}",
+        "website": "={{ $json.website }}",
+        "phone": "={{ $json.phone }}",
+        "country": "={{ $json.country }}",
+        "customFields": "={{ JSON.stringify({ first_line: $json.first_line, first_line_source: $json.evidence.slice(0, 1000), google_rating: String($json.rating ?? ''), google_reviews: String($json.reviews_count ?? ''), business_type: $json.category.slice(0, 1000), city: $json.city.slice(0, 1000) }) }}"
+      },
+      "id": "bf843d03-6ded-47d5-beb1-ecb47fa8ec4e",
+      "name": "Ballast: create lead",
+      "type": "n8n-nodes-ballast.ballast",
+      "typeVersion": 1,
+      "position": [
+        3300,
+        460
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3d8c4b9e-16c0-44f3-bf08-6543cb2725dc",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "eae20c5e-e2b1-4397-956e-357583c266d3",
+      "name": "Created?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        3520,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "campaign",
+        "operation": "addLeads",
+        "campaignId": "={{ $('Settings').first().json['Ballast campaign ID'] }}",
+        "leadIds": "={{ $json.id }}"
+      },
+      "id": "0f4a573d-ff4f-4d4d-bde9-4f4fde431b52",
+      "name": "Ballast: add to campaign",
+      "type": "n8n-nodes-ballast.ballast",
+      "typeVersion": 1,
+      "position": [
+        3740,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Google Maps leads with review-based first lines, sent through Ballast\n\nFind local businesses on Google Maps, get the email from their website, and add them to a Ballast cold email campaign with an opening line built on what their own customers say in reviews.\n\n### What's different\n- **It sends.** Most Google Maps templates stop at a spreadsheet. This one ends in a live campaign, with Ballast handling warmup, sending limits and unsubscribes.\n- **First lines from real reviews.** The AI must copy the phrase from one 4 or 5 star review that its line is about. A Code node checks the phrase is really in that review. No proof, no line.\n- **No reviewer names.** Reviews are read without personal data; lines talk about what customers say, never who said it.\n- **Free filters first**: closed places, low ratings, chains and businesses already in Ballast are dropped before any AI call.\n\n### Setup (about 10 minutes)\n1. **Apify**: create a *Header Auth* credential, name `Authorization`, value `Bearer <your Apify API token>`. Pick it in the three Apify nodes.\n2. **OpenAI**: connect your key in *OpenAI model*.\n3. **Ballast**: add a Ballast credential with an API key from Settings > API keys.\n4. Edit **Settings**: your offer, minimum rating and reviews, review language, email language.\n5. In your Ballast campaign, start step 1 with `{{first_line|Your fallback opening line.}}`.\n6. Open the form (Test URL), fill it in, submit. A run of 20 businesses takes a few minutes.\n\n### Costs\nApify bills the Google Maps Scraper per place, plus its add-ons for contacts and reviews (see the actor's pricing). Up to two short OpenAI calls per business.\n",
+        "height": 1180,
+        "width": 440,
+        "color": 4
+      },
+      "id": "fb64418e-f076-4779-a93e-93bb79f0599c",
+      "name": "About this template",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -480,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Which businesses\nFill in the form. Edit **Settings** once: what you sell, the lowest rating and review count worth emailing, the review and email languages.",
+        "height": 180,
+        "width": 660,
+        "color": 7
+      },
+      "id": "919af707-7f7f-4d7d-8c0a-4bc2c84b3e8f",
+      "name": "Step 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Run the Google Maps Scraper on Apify\nOnly places with a website, closed ones skipped, emails read from their sites, the 15 newest reviews without reviewer names. The run is started, then checked every 30 seconds until it finishes. A failed run stops the workflow with a link to it.",
+        "height": 200,
+        "width": 900,
+        "color": 7
+      },
+      "id": "ad85c3aa-4bfe-4f5b-badb-e0ccca79a566",
+      "name": "Step 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        620,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Free filters\nKeep open places above your rating with an email, on their own domain when there is one. Drop chains (a name or website seen twice) and addresses already in Ballast.",
+        "height": 180,
+        "width": 660,
+        "color": 7
+      },
+      "id": "92bbc267-0fb1-42a5-85a6-1f87f4144c3b",
+      "name": "Step 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1520,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. A first line from their reviews, fact-checked\nThe AI picks one specific thing customers say and must copy that phrase exactly from a single review. Code checks the phrase is in that review and that the line has no compliments, no \"I noticed\", no exclamation marks and stays under 25 words. One rewrite if it fails; fails again and the line is left empty so Ballast uses your fallback.",
+        "height": 240,
+        "width": 1060,
+        "color": 7
+      },
+      "id": "fce69bee-8cda-4ef1-86a8-598a669ffc5d",
+      "name": "Step 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2180,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5. Into your Ballast campaign\nEach business is created with `first_line`, `first_line_source`, `google_rating`, `google_reviews`, `business_type` and `city` as custom fields, then added to the campaign. Suppressed addresses are skipped by Ballast.",
+        "height": 200,
+        "width": 700,
+        "color": 7
+      },
+      "id": "bb08ccf9-8cac-42d1-8455-d47a96432273",
+      "name": "Step 5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3260,
+        -60
+      ]
+    }
+  ],
+  "connections": {
+    "Describe the businesses": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Build Apify input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Apify input": {
+      "main": [
+        [
+          {
+            "node": "Apify: start Google Maps run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: start Google Maps run": {
+      "main": [
+        [
+          {
+            "node": "Still running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 30 seconds": {
+      "main": [
+        [
+          {
+            "node": "Apify: check the run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: check the run": {
+      "main": [
+        [
+          {
+            "node": "Still running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: get the places": {
+      "main": [
+        [
+          {
+            "node": "Pick businesses worth emailing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick businesses worth emailing": {
+      "main": [
+        [
+          {
+            "node": "Ballast: already a lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ballast: already a lead?": {
+      "main": [
+        [
+          {
+            "node": "Skip businesses already in Ballast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip businesses already in Ballast": {
+      "main": [
+        [
+          {
+            "node": "AI: first line from a review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: first line from a review": {
+      "main": [
+        [
+          {
+            "node": "Fact-check the first line",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fact-check the first line": {
+      "main": [
+        [
+          {
+            "node": "Line passed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: rewrite once": {
+      "main": [
+        [
+          {
+            "node": "Fact-check the rewrite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fact-check the rewrite": {
+      "main": [
+        [
+          {
+            "node": "Ballast: create lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ballast: create lead": {
+      "main": [
+        [
+          {
+            "node": "Created?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Created?": {
+      "main": [
+        [
+          {
+            "node": "Ballast: add to campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still running?": {
+      "main": [
+        [
+          {
+            "node": "Wait 30 seconds",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finished well?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finished well?": {
+      "main": [
+        [
+          {
+            "node": "Apify: get the places",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop: the Apify run failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Line passed?": {
+      "main": [
+        [
+          {
+            "node": "Ballast: create lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI: rewrite once",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI: first line from a review",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "AI: rewrite once",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evidence and line": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI: first line from a review",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evidence and line (rewrite)": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI: rewrite once",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

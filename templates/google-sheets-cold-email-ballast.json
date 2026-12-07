@@ -1,0 +1,931 @@
+{
+  "name": "Send cold emails from Google Sheets with follow-ups through Ballast",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "8afd74b9-ab11-4929-91de-3990d04bcc4a",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "990309f0-2b6d-42b8-a2d1-139f0d1b10f8",
+              "name": "campaign_id",
+              "type": "string",
+              "value": "PASTE_YOUR_BALLAST_CAMPAIGN_ID"
+            },
+            {
+              "id": "f1c07401-b7f7-43b0-b017-88bca1b673e5",
+              "name": "write_first_lines",
+              "type": "boolean",
+              "value": true
+            },
+            {
+              "id": "9a4dc64b-ea95-4cff-89f5-9bacab87d7e0",
+              "name": "offer",
+              "type": "string",
+              "value": "We help B2B sales teams book more meetings from cold email."
+            },
+            {
+              "id": "21888d15-bc0c-48a7-ad47-19b47fecec9c",
+              "name": "max_rows_per_run",
+              "type": "number",
+              "value": 100
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "78d4b6b9-b67b-45a1-923e-0f4cfbf1e006",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "options": {}
+      },
+      "id": "a12871f6-5a46-46b7-926a-49963155b5a9",
+      "name": "Read the sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// New rows only: a valid email and an empty ballast_status. Every column that isn't a built-in\n// field becomes a custom field in Ballast, so \"pain_point\" in the sheet is {{pain_point}} in your emails.\nconst settings = $('Settings').first().json;\nconst BUILT_IN = {\n  email: 'email', first_name: 'first_name', firstname: 'first_name', last_name: 'last_name', lastname: 'last_name',\n  company: 'company', company_name: 'company', title: 'title', job_title: 'title', website: 'website', phone: 'phone',\n};\nconst SKIP = new Set(['row_number', 'ballast_status', 'ballast_lead_id', 'ballast_updated_at', 'last_reply']);\nconst key = (h) => String(h).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');\n\nconst seen = new Set();\nconst out = [];\nfor (const { json: row } of $input.all()) {\n  if (String(row.ballast_status || '').trim()) continue;\n  const lead = { custom: {} };\n  for (const [header, value] of Object.entries(row)) {\n    const k = key(header);\n    const v = String(value ?? '').trim();\n    if (!v || SKIP.has(k)) continue;\n    if (BUILT_IN[k]) lead[BUILT_IN[k]] = v;\n    else if (/^[a-z][a-z0-9_]{0,39}$/.test(k)) lead.custom[k] = v.slice(0, 1000);\n  }\n  const email = String(lead.email || '').toLowerCase();\n  if (!/^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/.test(email) || seen.has(email)) continue;\n  seen.add(email);\n  out.push({ json: { ...lead, email, first_line: lead.custom.first_line || '' } });\n  if (out.length >= settings.max_rows_per_run) break;\n}\nreturn out;\n"
+      },
+      "id": "d767ad9f-99ae-46ff-80c8-ba38555ff53c",
+      "name": "Rows to sync",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bf806e54-6cf1-48e4-bc08-2ae966a71cf1",
+              "leftValue": "={{ $('Settings').first().json.write_first_lines }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "47cdcdda-23b6-4119-9bd4-41a80a8c2a5a",
+              "leftValue": "={{ $json.first_line }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cda84dea-ba4a-48eb-8352-4b79d5d30edc",
+              "leftValue": "={{ $json.website || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "92d31858-37ac-4858-b76a-34410e14081b",
+      "name": "Needs a first line?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ /^https?:/i.test($json.website) ? $json.website : 'https://' + $json.website }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "html"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "3169cf20-d8b7-496f-8a5c-dc51ada9df29",
+      "name": "Read their website",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        200
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Website HTML to plain text the AI can quote from. Unreachable site: empty text, no line.\nconst row = $('Needs a first line?').item.json;\nconst raw = typeof $json.html === 'string' ? $json.html : '';\nconst page_text = raw\n  .replace(/<(script|style|noscript|svg|template)[\\s\\S]*?<\\/\\1>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/g, ' ')\n  .replace(/&amp;/g, '&')\n  .replace(/&#39;|&apos;|&rsquo;|&lsquo;/g, \"'\")\n  .replace(/&quot;|&ldquo;|&rdquo;/g, '\"')\n  .replace(/&#?[a-z0-9]+;/gi, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim()\n  .slice(0, 6000);\nreturn { json: { ...row, page_text } };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "3922ed86-ebb5-4ac1-92c6-cecc0dc1f0f4",
+      "name": "Clean page text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=To: {{ $json.first_name || 'the team' }}{{ $json.title ? ', ' + $json.title : '' }}{{ $json.company ? ' at ' + $json.company : '' }}\n\nWebsite text (may be empty):\n\"\"\"\n{{ $json.page_text }}\n\"\"\"",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You write the opening line of a cold email.\n\nWhat we sell: {{ $('Settings').first().json.offer }}\n\nReturn JSON with:\n- evidence: one sentence copied word for word from the website text, the one your line is about. Copy it exactly. Empty if the text is empty or says nothing specific.\n- first_line: one sentence of at most 25 words about something specific in the evidence, written to the person directly. No compliments (great, impressive, love, amazing), no \"I noticed\" or \"I came across\", no exclamation marks, no mention of what we sell. Empty when evidence is empty.\n\nNever state a fact that is not in the website text."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "1b654f6a-b680-46cb-808c-4c58734ae0ee",
+      "name": "AI: first line from their site",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        1540,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "a0f3d5e8-4b67-4ee0-842f-9dd8fd09ff4e",
+      "name": "OpenAI model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"evidence\": \"We opened our Cluj warehouse in March to cut delivery to 24 hours.\",\n  \"first_line\": \"Cutting delivery to 24 hours with the new Cluj warehouse must have changed how you plan routes.\"\n}"
+      },
+      "id": "685caa54-7bb3-44f7-8c07-49c65c9baa34",
+      "name": "Evidence and line",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1720,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The fact-check. A line passes only when the sentence it is based on really is on their website.\nfunction checkLine(line, evidence, pageText) {\n  const norm = (s) => String(s || '').toLowerCase().replace(/[‘’]/g, \"'\").replace(/[“”]/g, '\"').replace(/\\s+/g, ' ').trim();\n  const words = (s) => new Set(norm(s).match(/[a-z0-9]{5,}/g) || []);\n  const problems = [];\n  if (!line) return problems;\n  if (evidence.length < 20 || !norm(pageText).includes(norm(evidence))) problems.push('The evidence is not copied word for word from their website.');\n  if (line.split(/\\s+/).length > 25) problems.push('The line is longer than 25 words.');\n  if (/\\b(great|impressive|amazing|love|awesome|incredible|fantastic|inspiring)\\b/i.test(line)) problems.push('The line pays a compliment.');\n  if (/\\bI (noticed|came across|saw|was looking)\\b/i.test(line)) problems.push('The line starts from \"I noticed\" or similar.');\n  if (/[!\\u2014]/.test(line)) problems.push('The line has an exclamation mark or a long dash.');\n  const ev = words(evidence);\n  if (![...words(line)].some((w) => ev.has(w))) problems.push('The line is not about the evidence.');\n  return problems;\n}\n\n// One try: a line that fails the check is dropped and Ballast uses your fallback in {{first_line|...}}.\nconst row = $('Clean page text').item.json;\nconst ai = $json.output || {};\nconst line = String(ai.first_line || '').trim();\nconst evidence = String(ai.evidence || '').trim();\nconst problems = checkLine(line, evidence, row.page_text);\nconst { page_text, ...lead } = row;\nconst ok = line && problems.length === 0;\nreturn {\n  json: {\n    ...lead,\n    first_line: ok ? line : '',\n    custom: ok ? { ...lead.custom, first_line: line, first_line_source: evidence.slice(0, 1000) } : lead.custom,\n  },\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "6d76b128-f243-40b4-a946-cb02b4499667",
+      "name": "Fact-check the line",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "lead",
+        "operation": "create",
+        "email": "={{ $json.email }}",
+        "firstName": "={{ $json.first_name || '' }}",
+        "lastName": "={{ $json.last_name || '' }}",
+        "company": "={{ $json.company || '' }}",
+        "title": "={{ $json.title || '' }}",
+        "website": "={{ $json.website || '' }}",
+        "phone": "={{ $json.phone || '' }}",
+        "customFields": "={{ JSON.stringify($json.custom || {}) }}"
+      },
+      "id": "05d84373-bb64-4973-a496-1ae923eb971a",
+      "name": "Ballast: create lead",
+      "type": "n8n-nodes-ballast.ballast",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        400
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6e3c426e-255e-404f-82e7-d07c047b1e19",
+              "leftValue": "={{ $json.id || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e8d3c252-aba2-4cf6-ace3-19b6dac0f2e6",
+      "name": "Created?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "lead",
+        "operation": "getAll",
+        "page": 1,
+        "pageSize": 10,
+        "search": "={{ $('Rows to sync').item.json.email }}"
+      },
+      "id": "6cd1f2be-7a79-40d1-87e3-9faca043a2be",
+      "name": "Ballast: find the existing lead",
+      "type": "n8n-nodes-ballast.ballast",
+      "typeVersion": 1,
+      "position": [
+        2420,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The address was already a lead in Ballast: use that lead. Any other refusal (contact limit,\n// bad address) is passed on so the sheet shows why.\nconst email = $('Rows to sync').item.json.email;\nconst match = ($json.leads || []).find((l) => String(l.email).toLowerCase() === email);\nconst refusal = $('Ballast: create lead').item.json.error;\nreturn { json: match ? { id: match.id } : { id: '', error: refusal || 'Ballast did not accept this lead.' } };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "1f46637b-4eaa-4057-ace8-1d0a038505e9",
+      "name": "Use the existing lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fae3fdf0-966e-41c2-a2dd-15604dbfdb7a",
+              "leftValue": "={{ $json.id || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "171d94fc-d934-46b8-8561-d81d6847297d",
+      "name": "Has a lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2860,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "campaign",
+        "operation": "addLeads",
+        "campaignId": "={{ $('Settings').first().json.campaign_id }}",
+        "leadIds": "={{ $json.id }}"
+      },
+      "id": "b1a3ae6b-58f2-4f13-b23b-63827a74b5a5",
+      "name": "Ballast: add to campaign",
+      "type": "n8n-nodes-ballast.ballast",
+      "typeVersion": 1,
+      "position": [
+        3080,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// What to write in ballast_status, from Ballast's answer.\nconst r = $json;\nconst lead = $('Has a lead?').item.json;\nlet status = 'error: ' + String(r.error || lead.error || 'not added').slice(0, 200);\nif (r.added > 0) status = 'in campaign';\nelse if (r.alreadyIn > 0) status = 'already in campaign';\nelse if (r.suppressed > 0) status = 'suppressed (unsubscribed or bounced before)';\nelse if (r.invalid > 0) status = 'invalid email';\nelse if (r.risky > 0) status = 'skipped: risky email';\nreturn { json: { status, lead_id: lead.id || '' } };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "fdc278c0-7bfc-4105-859c-f604e643868e",
+      "name": "Status for the sheet",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('Rows to sync').item.json.email }}",
+            "ballast_status": "={{ $json.status }}",
+            "ballast_lead_id": "={{ $json.lead_id }}",
+            "ballast_updated_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ballast_status",
+              "displayName": "ballast_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ballast_lead_id",
+              "displayName": "ballast_lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ballast_updated_at",
+              "displayName": "ballast_updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6a405981-5ade-45d4-9a6c-18b0d677774c",
+      "name": "Sheet: write the status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3520,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "events": [
+          "lead.replied",
+          "lead.bounced",
+          "lead.unsubscribed",
+          "lead.won",
+          "lead.complained"
+        ]
+      },
+      "id": "9afbb57d-30dd-48c8-b8be-e43573af28df",
+      "name": "Ballast: lead events",
+      "type": "n8n-nodes-ballast.ballastTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        1000
+      ],
+      "webhookId": "e85d031e-3aaf-4275-a998-c866e348ac95"
+    },
+    {
+      "parameters": {
+        "jsCode": "// A Ballast event in one line for the sheet. The row is found by email.\nconst e = $json;\nconst d = e.data || {};\nconst STATUS = {\n  'lead.replied': 'replied',\n  'lead.bounced': d.bounce?.kind === 'blocked' ? 'bounced (receiver refused the sender)' : 'bounced',\n  'lead.unsubscribed': 'unsubscribed',\n  'lead.won': 'won',\n  'lead.complained': 'marked as spam',\n};\nreturn {\n  json: {\n    email: String(d.lead?.email || '').toLowerCase(),\n    status: (STATUS[e.type] || e.type) + (d.campaign?.name ? ' (' + d.campaign.name + ')' : ''),\n    last_reply: e.type === 'lead.replied' ? String(d.reply?.text || '').replace(/\\s+/g, ' ').trim().slice(0, 500) : undefined,\n    at: e.created_at || new Date().toISOString(),\n  },\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "eef88583-bc0e-4721-a6bb-47d617d99054",
+      "name": "Status from the event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $json.email }}",
+            "ballast_status": "={{ $json.status }}",
+            "ballast_updated_at": "={{ $json.at }}",
+            "last_reply": "={{ $json.last_reply ?? '' }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ballast_status",
+              "displayName": "ballast_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ballast_updated_at",
+              "displayName": "ballast_updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_reply",
+              "displayName": "last_reply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "180689d7-d690-445e-9e64-e8cb23c568a6",
+      "name": "Sheet: update the row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Cold emails from Google Sheets, with follow-ups that stop on reply\n\nAdd rows to a Google Sheet and they go into a Ballast cold email campaign. Replies, bounces, unsubscribes and wins are written back to the same row, so the sheet stays your live list.\n\n### Why not send from Gmail?\nGmail isn't built for cold email: one mailbox, no warmup, no unsubscribe link, follow-ups that keep going after someone answers. This version keeps your sheet and sends through Ballast instead: many mailboxes in rotation, warmup, sending limits, a one-click unsubscribe, and follow-ups that stop the moment a lead replies.\n\n### What it does\n- **Sheet to campaign** every 15 minutes: new rows only, duplicates and bad addresses skipped. Every extra column becomes a variable, so `pain_point` is `{{pain_point}}` in your emails.\n- **Optional AI first line** for rows with a website and an empty `first_line`. The AI must quote the sentence from their site it is about, and a Code node checks the quote is really there. Fails: no line, your fallback is used.\n- **Campaign to sheet** in real time: `replied` with the reply text, `bounced`, `unsubscribed`, `marked as spam`, `won`.\n\n### Setup (about 10 minutes)\n1. Make a sheet with at least `email` and these empty columns: `ballast_status`, `ballast_lead_id`, `ballast_updated_at`, `last_reply`. Optional: `first_name`, `last_name`, `company`, `title`, `website`, `phone`, `first_line`, any column you want as a variable.\n2. **Google Sheets**: connect it and pick the sheet in the three Sheets nodes.\n3. **Ballast**: add a Ballast credential (Settings > API keys) and pick it in every Ballast node.\n4. **OpenAI** (only if `write_first_lines` is on): connect your key in *OpenAI model*.\n5. Edit **Settings**: your campaign ID, whether to write first lines, what you sell.\n6. Write your sequence in Ballast. Use `{{first_line|Your fallback opening.}}` if you write first lines. Activate the workflow.\n",
+        "height": 1520,
+        "width": 460,
+        "color": 4
+      },
+      "id": "671b2cdf-05c7-43ec-a70f-f1d58125c4f0",
+      "name": "About this template",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -500,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. New rows from the sheet\nEvery 15 minutes: rows with an email and an empty `ballast_status`. Duplicates and bad addresses are skipped, every extra column becomes a variable. Set your campaign in **Settings**.",
+        "height": 180,
+        "width": 920,
+        "color": 7
+      },
+      "id": "cffc3bc5-d127-46cf-82a1-2b5f9edac8b0",
+      "name": "A1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Optional: a fact-checked first line\nOnly for rows with a website and no `first_line` of their own. The AI quotes the sentence from their site the line is about; Code checks the quote is really there and that the line has no compliments, no \"I noticed\", no exclamation marks. Fails: no line, Ballast uses your fallback.",
+        "height": 240,
+        "width": 880,
+        "color": 7
+      },
+      "id": "6bea6180-ac0f-42c9-9c28-2a75f504439e",
+      "name": "A2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Into the campaign, status back to the row\nCreates the lead (or uses the one already in Ballast), adds it to your campaign and writes what happened: `in campaign`, `already in campaign`, `suppressed`, `invalid email` or the error. Ballast then sends, rotates mailboxes and stops follow-ups when someone replies.",
+        "height": 180,
+        "width": 1800,
+        "color": 7
+      },
+      "id": "3e0e19d2-afd3-4eb3-9623-fdfa7fb6b743",
+      "name": "A3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1940,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Live updates from Ballast\nThe moment a lead replies, bounces, unsubscribes, marks you as spam or is marked won, the row with that email gets the new status, the time and, for replies, the reply text.",
+        "height": 180,
+        "width": 700,
+        "color": 6
+      },
+      "id": "f7ae6926-1417-4073-bd6a-542cec3b8b11",
+      "name": "B",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        800
+      ]
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read the sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the sheet": {
+      "main": [
+        [
+          {
+            "node": "Rows to sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows to sync": {
+      "main": [
+        [
+          {
+            "node": "Needs a first line?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read their website": {
+      "main": [
+        [
+          {
+            "node": "Clean page text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean page text": {
+      "main": [
+        [
+          {
+            "node": "AI: first line from their site",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: first line from their site": {
+      "main": [
+        [
+          {
+            "node": "Fact-check the line",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fact-check the line": {
+      "main": [
+        [
+          {
+            "node": "Ballast: create lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ballast: create lead": {
+      "main": [
+        [
+          {
+            "node": "Created?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ballast: find the existing lead": {
+      "main": [
+        [
+          {
+            "node": "Use the existing lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use the existing lead": {
+      "main": [
+        [
+          {
+            "node": "Has a lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ballast: add to campaign": {
+      "main": [
+        [
+          {
+            "node": "Status for the sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status for the sheet": {
+      "main": [
+        [
+          {
+            "node": "Sheet: write the status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs a first line?": {
+      "main": [
+        [
+          {
+            "node": "Read their website",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ballast: create lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Created?": {
+      "main": [
+        [
+          {
+            "node": "Has a lead?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ballast: find the existing lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a lead?": {
+      "main": [
+        [
+          {
+            "node": "Ballast: add to campaign",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Status for the sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI: first line from their site",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evidence and line": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI: first line from their site",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ballast: lead events": {
+      "main": [
+        [
+          {
+            "node": "Status from the event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status from the event": {
+      "main": [
+        [
+          {
+            "node": "Sheet: update the row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
