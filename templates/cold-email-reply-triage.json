@@ -1,0 +1,488 @@
+{
+  "name": "Cold Email Reply Triage with Ballast Webhooks, OpenAI, and Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Cold Email Reply Triage (Ballast + OpenAI + Slack)\n\nAutomatically classify incoming cold email replies from **Ballast** using OpenAI, alert your sales team in Slack on interested leads, apply your Ballast label, and auto-suppress opt-outs.\n\n### Setup Steps\n1. Copy the **Production URL** from the Webhook node and add it in **Ballast → Settings → Webhooks** (subscribe to `lead.replied`).\n2. Create an **HTTP Header Auth** credential in n8n with Name `Authorization` and Value `Bearer YOUR_BALLAST_API_KEY` (from Ballast → Settings → API Keys).\n3. Add your **OpenAI** and **Slack** credentials.\n4. Update `interested_label_id` and `slack_channel_id` inside the **Workflow Settings** node.\n5. Activate the workflow and click **Send test event** in Ballast.",
+        "height": 340,
+        "width": 440,
+        "color": 4
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Sticky Note - Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Receive & Acknowledge\nBallast expects a `2xx` response within 10 seconds. We acknowledge immediately, load settings, and filter for `lead.replied` events with non-empty text.",
+        "height": 140,
+        "width": 560,
+        "color": 7
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000002",
+      "name": "Sticky Note - Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        100,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Classify Intent with AI\nGPT-4o-mini classifies the reply into `interested`, `unsubscribe`, `out_of_office`, or `other` and outputs structured JSON.",
+        "height": 140,
+        "width": 440,
+        "color": 6
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000003",
+      "name": "Sticky Note - AI",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        700,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Route & Take Action\n- **Interested:** Applies your Ballast label and alerts Slack with reply context.\n- **Unsubscribe:** Adds the lead to Ballast's workspace suppression list immediately.\n- **OOO / Other:** Skips alerting (extend with CRM or Google Sheets logging if needed).",
+        "height": 160,
+        "width": 560,
+        "color": 5
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000004",
+      "name": "Sticky Note - Actions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1180,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ballast-reply-triage",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000010",
+      "name": "Receive Ballast Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        120,
+        140
+      ],
+      "webhookId": "ballast-reply-triage-webhook"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"received\": true }",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000011",
+      "name": "Acknowledge Webhook (200 OK)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        340,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "interested_label_id",
+              "value": "REPLACE_WITH_YOUR_BALLAST_LABEL_ID",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "slack_channel_id",
+              "value": "REPLACE_WITH_YOUR_SLACK_CHANNEL_ID",
+              "type": "string"
+            },
+            {
+              "id": "cfg-3",
+              "name": "event_type",
+              "value": "={{ $json.body.type }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-4",
+              "name": "lead_id",
+              "value": "={{ $json.body.data.lead.id }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-5",
+              "name": "lead_email",
+              "value": "={{ $json.body.data.lead.email }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-6",
+              "name": "lead_name",
+              "value": "={{ (($json.body.data.lead.first_name || '') + ' ' + ($json.body.data.lead.last_name || '')).trim() || $json.body.data.lead.email }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-7",
+              "name": "lead_company",
+              "value": "={{ $json.body.data.lead.company || 'Unknown company' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-8",
+              "name": "campaign_name",
+              "value": "={{ $json.body.data.campaign.name || 'Campaign' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-9",
+              "name": "reply_subject",
+              "value": "={{ $json.body.data.reply.subject || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-10",
+              "name": "reply_text",
+              "value": "={{ $json.body.data.reply.text || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000012",
+      "name": "Workflow Settings & Extract Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        340,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.event_type }}",
+              "rightValue": "lead.replied",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-2",
+              "leftValue": "={{ $json.reply_text }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000013",
+      "name": "Filter Valid Reply Event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "You classify incoming B2B cold email replies. Return strict JSON with keys:\n- intent: one of \"interested\", \"unsubscribe\", \"out_of_office\", \"other\"\n- summary: one concise sentence explaining what the prospect asked or said\n- suggested_next_step: short action for a sales rep\n\nUse \"interested\" when the prospect asks for pricing, details, a call, or refers a decision-maker. Use \"unsubscribe\" for opt-outs, remove requests, or clear rejections. Use \"out_of_office\" for auto-responders.",
+              "role": "system"
+            },
+            {
+              "content": "=Subject: {{ $json.reply_subject }}\nCompany: {{ $json.lead_company }}\nReply:\n{{ $json.reply_text }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000014",
+      "name": "Classify Reply Intent (OpenAI)",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        780,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-interested",
+                    "leftValue": "={{ $json.message.content.intent }}",
+                    "rightValue": "interested",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Interested"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-unsub",
+                    "leftValue": "={{ $json.message.content.intent }}",
+                    "rightValue": "unsubscribe",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Unsubscribe"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "OOO or Other"
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000015",
+      "name": "Route by Reply Intent",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1040,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ballast.to/api/v1/leads/labels/add",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"target\": {\n    \"ids\": [\"{{ $('Workflow Settings & Extract Fields').item.json.lead_id }}\"]\n  },\n  \"labelId\": \"{{ $('Workflow Settings & Extract Fields').item.json.interested_label_id }}\"\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000016",
+      "name": "Apply Interested Label in Ballast",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Workflow Settings & Extract Fields').item.json.slack_channel_id }}",
+          "mode": "id"
+        },
+        "text": "=*Positive Cold Email Reply*\n*Lead:* {{ $('Workflow Settings & Extract Fields').item.json.lead_name }} ({{ $('Workflow Settings & Extract Fields').item.json.lead_email }})\n*Company:* {{ $('Workflow Settings & Extract Fields').item.json.lead_company }}\n*Campaign:* {{ $('Workflow Settings & Extract Fields').item.json.campaign_name }}\n*AI Summary:* {{ $('Classify Reply Intent (OpenAI)').item.json.message.content.summary }}\n*Next Step:* {{ $('Classify Reply Intent (OpenAI)').item.json.message.content.suggested_next_step }}\n\n> {{ $('Workflow Settings & Extract Fields').item.json.reply_text }}",
+        "otherOptions": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000017",
+      "name": "Notify Sales Team in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ballast.to/api/v1/leads/suppress",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"target\": {\n    \"ids\": [\"{{ $('Workflow Settings & Extract Fields').item.json.lead_id }}\"]\n  },\n  \"reason\": \"Auto-suppressed from reply triage\"\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000018",
+      "name": "Suppress Lead in Ballast",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a1b2c3d4-0001-4000-8000-000000000019",
+      "name": "Ignore OOO / Other Replies",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        380
+      ]
+    }
+  ],
+  "connections": {
+    "Receive Ballast Webhook": {
+      "main": [
+        [
+          {
+            "node": "Workflow Settings & Extract Fields",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Acknowledge Webhook (200 OK)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow Settings & Extract Fields": {
+      "main": [
+        [
+          {
+            "node": "Filter Valid Reply Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Valid Reply Event": {
+      "main": [
+        [
+          {
+            "node": "Classify Reply Intent (OpenAI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Reply Intent (OpenAI)": {
+      "main": [
+        [
+          {
+            "node": "Route by Reply Intent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Reply Intent": {
+      "main": [
+        [
+          {
+            "node": "Apply Interested Label in Ballast",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Suppress Lead in Ballast",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ignore OOO / Other Replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Interested Label in Ballast": {
+      "main": [
+        [
+          {
+            "node": "Notify Sales Team in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
