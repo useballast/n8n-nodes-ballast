@@ -87,6 +87,7 @@ Import any JSON file below via **Workflows > Import from File** in n8n (all 3 us
 * **[Cold Email Reply Triage (OpenAI GPT-4o-mini + Slack)](templates/cold-email-reply-triage.json)** — receives `lead.replied` webhooks, classifies replies (`interested`, `unsubscribe`, `out_of_office`, `other`), auto-suppresses opt-outs, applies labels in Ballast, and pings Slack only on warm replies.
 * **[Daily Sending Domain SPF / DKIM / DMARC & Blacklist Monitor (Free, No API Key)](templates/daily-domain-dmarc-monitor.json)** — checks all your outbound domains every morning against Ballast's public `/api/v1/check` endpoint and posts Slack alerts with exact DNS fixes whenever a domain drops below your score threshold or fails a check.
 * **[Google Sheets to Ballast Campaign Sync](templates/google-sheets-to-ballast-campaign.json)** — polls a Google Sheet for unsynced leads, upserts and enrolls them directly into a Ballast campaign via `POST /api/v1/leads/upsert`, and writes back the enrollment status and lead ID so rows never duplicate.
+* **[Apollo Lead Generation with Fact-Checked AI First Lines](templates/apollo-ai-ballast-lead-gen.json)**: finds people in Apollo (free search), skips companies already in Ballast and keeps one person per company before spending credits, reads each company's website, scores fit and writes a first line that must quote the site. A Code node checks the quote is really there, then creates the lead with `first_line` and adds it to your campaign.
 
 ---
 

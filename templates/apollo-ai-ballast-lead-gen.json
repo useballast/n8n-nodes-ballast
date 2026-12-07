@@ -1,0 +1,981 @@
+{
+  "name": "Apollo lead generation with fact-checked AI first lines in Ballast",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Find leads for a Ballast campaign",
+        "formDescription": "Search Apollo, check each company's website and add the people who fit to your Ballast campaign with a first line written from their own site.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Job titles",
+              "placeholder": "Head of Sales, VP Sales, Founder",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Locations",
+              "placeholder": "United States, Germany"
+            },
+            {
+              "fieldLabel": "Company size",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Any size"
+                  },
+                  {
+                    "option": "1-10"
+                  },
+                  {
+                    "option": "11-50"
+                  },
+                  {
+                    "option": "51-200"
+                  },
+                  {
+                    "option": "201-500"
+                  },
+                  {
+                    "option": "501-1000"
+                  },
+                  {
+                    "option": "1001-5000"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Keywords",
+              "placeholder": "B2B SaaS"
+            },
+            {
+              "fieldLabel": "Apollo credits to spend",
+              "fieldType": "number",
+              "placeholder": "10",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Ballast campaign ID",
+              "placeholder": "Copy it from the campaign page in Ballast",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "531d63f3-8d98-41d8-b36e-7bddfa91f483",
+      "name": "Describe who to find",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bac2c6ed-6972-4bc7-90b6-7359d90fba10",
+              "name": "offer",
+              "type": "string",
+              "value": "We help B2B sales teams book more meetings from cold email."
+            },
+            {
+              "id": "45a671c2-da60-4360-8ff1-a4124d416fe2",
+              "name": "ideal_customer",
+              "type": "string",
+              "value": "B2B companies with 10 to 500 employees that sell to other businesses and have a sales team."
+            },
+            {
+              "id": "4d294da5-4d65-4a79-ab3d-90db589b659d",
+              "name": "min_fit_score",
+              "type": "number",
+              "value": 7
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "006b9620-2a65-4a02-8972-ced6b6b1fe74",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn the form answers into one Apollo People Search URL.\n// Apollo's search is free and never returns emails, so we ask for more people than we will pay to reveal.\nconst s = $input.first().json;\nconst list = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);\nconst credits = Math.min(Math.max(parseInt(s['Apollo credits to spend'], 10) || 10, 1), 100);\n\nconst q = new URLSearchParams();\nfor (const t of list(s['Job titles'])) q.append('person_titles[]', t);\nfor (const l of list(s['Locations'])) q.append('person_locations[]', l);\nconst size = s['Company size'];\nif (size && size !== 'Any size') q.append('organization_num_employees_ranges[]', size.replace('-', ','));\nif (s['Keywords']) q.append('q_keywords', s['Keywords']);\nq.append('include_similar_titles', 'true');\nq.append('page', '1');\nq.append('per_page', String(Math.min(credits * 4, 100)));\n\nreturn [{ json: { ...s, credits, search_url: 'https://api.apollo.io/api/v1/mixed_people/api_search?' + q.toString() } }];\n"
+      },
+      "id": "f60b6fd0-d55f-46ce-b248-1e5af8ad9c35",
+      "name": "Build Apollo search",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.search_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "258ed06d-4777-4479-bfbf-f540ced18bf7",
+      "name": "Apollo: search people (free)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Free filters before any credit is spent:\n// 1. Apollo says it has no email for this person: revealing them would waste a credit.\n// 2. One person per company, the most senior one: two people at the same company get the same email.\nconst people = $input.first().json.people || [];\nconst order = [/founder|owner|\\bceo\\b|president/, /chief|\\bc[a-z]o\\b/, /\\bvp\\b|vice president/, /\\bhead\\b/, /director/, /manager|lead/];\nconst rank = (title) => {\n  const i = order.findIndex((r) => r.test(String(title || '').toLowerCase()));\n  return i === -1 ? order.length : i;\n};\n\nconst byCompany = new Map();\nfor (const p of people) {\n  if (!p.has_email) continue;\n  const key = p.organization?.name || p.organization_id || p.id;\n  const best = byCompany.get(key);\n  if (!best || rank(p.title) < rank(best.title)) byCompany.set(key, p);\n}\n\nreturn [...byCompany.values()].map((p) => ({\n  json: { apollo_id: p.id, first_name: p.first_name || '', title: p.title || '', company: p.organization?.name || '' },\n}));\n"
+      },
+      "id": "b941394a-8ff8-4e5b-9397-590eb554f928",
+      "name": "Pick one person per company",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "lead",
+        "operation": "getAll",
+        "page": 1,
+        "pageSize": 10,
+        "search": "={{ $json.company || $json.apollo_id }}"
+      },
+      "id": "3e76bd71-425f-40e5-97df-b519b48bfe70",
+      "name": "Ballast: company already a lead?",
+      "type": "n8n-nodes-ballast.ballast",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Drop companies that are already leads in Ballast (you are emailing them, or they opted out),\n// keep as many people as the credits you chose, and group them by 10 for Apollo's bulk enrichment.\nconst run = $('Build Apollo search').first().json;\nconst candidates = $('Pick one person per company').all();\nconst lookups = $input.all();\n\nconst fresh = candidates\n  .filter((c, i) => !(Number(lookups[i]?.json?.total) > 0))\n  .slice(0, run.credits);\n\nconst batches = [];\nfor (let i = 0; i < fresh.length; i += 10) {\n  batches.push({ json: { details: fresh.slice(i, i + 10).map((c) => ({ id: c.json.apollo_id })) } });\n}\nreturn batches;\n"
+      },
+      "id": "aeec3740-db2b-4ca5-8c58-382556b82212",
+      "name": "Skip known companies, batch by 10",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apollo.io/api/v1/people/bulk_match",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ details: $json.details }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1500
+            }
+          }
+        }
+      },
+      "id": "df1f3446-b1aa-4284-a5a6-1a696e4bd6d7",
+      "name": "Apollo: reveal work emails (1 credit each)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "matches",
+        "options": {}
+      },
+      "id": "2cca88bd-6d4c-4d06-9fee-e8285e04bde3",
+      "name": "One item per person",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6e463800-6eff-4755-93a2-42ba29b75c85",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "7fdc0d1a-a24e-46b5-8b70-7109f01618ee",
+              "leftValue": "={{ $json.email_status }}",
+              "rightValue": "verified",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "99375c6a-8ca5-4b9a-9930-5c2810687207",
+      "name": "Verified work emails only",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.organization?.website_url || ('https://' + ($json.organization?.primary_domain || 'example.invalid')) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "html"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "d7a54f82-e2ca-46aa-870b-7c23ec8b17ff",
+      "name": "Read their website",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        400
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Website HTML to plain text the AI can quote from. An unreachable site gives empty text,\n// and the AI then leaves the first line empty instead of guessing.\nconst p = $('Verified work emails only').item.json;\nconst raw = typeof $json.html === 'string' ? $json.html : '';\nconst text = raw\n  .replace(/<(script|style|noscript|svg|template)[\\s\\S]*?<\\/\\1>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/g, ' ')\n  .replace(/&amp;/g, '&')\n  .replace(/&#39;|&apos;|&rsquo;|&lsquo;/g, \"'\")\n  .replace(/&quot;|&ldquo;|&rdquo;/g, '\"')\n  .replace(/&#?[a-z0-9]+;/gi, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim()\n  .slice(0, 6000);\n\nreturn {\n  json: {\n    email: p.email,\n    first_name: p.first_name || '',\n    last_name: p.last_name || '',\n    title: p.title || '',\n    company: p.organization?.name || '',\n    website: p.organization?.website_url || p.organization?.primary_domain || '',\n    industry: p.organization?.industry || '',\n    employees: p.organization?.estimated_num_employees || '',\n    page_text: text,\n  },\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "57725a39-bec6-4707-a918-a472590e9126",
+      "name": "Clean page text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Prospect: {{ $json.first_name }} {{ $json.last_name }}, {{ $json.title }}\nCompany: {{ $json.company }} ({{ $json.industry }}, {{ $json.employees }} employees, {{ $json.website }})\n\nWebsite text (may be empty):\n\"\"\"\n{{ $json.page_text }}\n\"\"\"",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You qualify prospects and write the opening line of a cold email.\n\nWhat we sell: {{ $('Settings').first().json.offer }}\nWho it is for: {{ $('Settings').first().json.ideal_customer }}\n\nReturn JSON with:\n- fit_score: 1 to 10, how well this company matches who it is for. Use only facts from the website text and the company details. Give 5 when you can't tell.\n- fit_reason: one short sentence naming the fact that decided the score.\n- evidence: one sentence copied word for word from the website text, the one your opening line is about. Copy it exactly, with no changes. Leave it empty if the website text is empty or says nothing specific about the company.\n- first_line: one sentence of at most 25 words about something specific in the evidence, written to the prospect directly. No compliments (great, impressive, love, amazing), no \"I noticed\" or \"I came across\", no exclamation marks, no mention of what we sell. Leave it empty when evidence is empty.\n\nNever state a fact that is not in the website text or the company details."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "ee37a863-42dd-42f9-b923-279b15fdb07b",
+      "name": "AI: score fit and write first line",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        2640,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "0efdbe1d-d192-460e-9987-c4432d40ece3",
+      "name": "OpenAI model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        2640,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"fit_score\": 8,\n  \"fit_reason\": \"They sell payroll software to restaurants and run an outbound sales team.\",\n  \"evidence\": \"We opened our Cluj office in March to serve restaurants across Transylvania.\",\n  \"first_line\": \"Opening a Cluj office for restaurants across Transylvania must mean a lot of new venues to reach.\"\n}"
+      },
+      "id": "e5dd90b6-4e55-4f0d-a8e9-fc2f8bbc1424",
+      "name": "Fit, evidence and line",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        2860,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7a21f8a1-f288-4638-aa91-7614c0ca15e6",
+              "leftValue": "={{ $json.output.fit_score }}",
+              "rightValue": "={{ $('Settings').first().json.min_fit_score }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4b7eba00-329e-4dd7-99fa-a5864b321ca9",
+      "name": "Good fit?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        2860,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The fact-check. A line passes only when the sentence it is based on really is on their website.\nfunction checkLine(line, evidence, pageText) {\n  const norm = (s) => String(s || '').toLowerCase().replace(/[‘’]/g, \"'\").replace(/[“”]/g, '\"').replace(/\\s+/g, ' ').trim();\n  const words = (s) => new Set(norm(s).match(/[a-z0-9]{5,}/g) || []);\n  const problems = [];\n  if (!line) return problems;\n  if (evidence.length < 20 || !norm(pageText).includes(norm(evidence))) problems.push('The evidence is not copied word for word from their website.');\n  if (line.split(/\\s+/).length > 25) problems.push('The line is longer than 25 words.');\n  if (/\\b(great|impressive|amazing|love|awesome|incredible|fantastic|inspiring)\\b/i.test(line)) problems.push('The line pays a compliment.');\n  if (/\\bI (noticed|came across|saw|was looking)\\b/i.test(line)) problems.push('The line starts from \"I noticed\" or similar.');\n  if (/[!\\u2014]/.test(line)) problems.push('The line has an exclamation mark or a long dash.');\n  const ev = words(evidence);\n  if (![...words(line)].some((w) => ev.has(w))) problems.push('The line is not about the evidence.');\n  return problems;\n}\n\nconst lead = $('Clean page text').item.json;\nconst ai = $json.output || {};\nconst line = String(ai.first_line || '').trim();\nconst evidence = String(ai.evidence || '').trim();\nconst problems = checkLine(line, evidence, lead.page_text);\n\nreturn {\n  json: {\n    ...lead,\n    fit_score: ai.fit_score,\n    fit_reason: String(ai.fit_reason || ''),\n    evidence,\n    first_line: line,\n    passed: problems.length === 0,\n    problems: problems.join(' '),\n  },\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "77262ab9-a708-4586-b66c-86b9d0e6adb8",
+      "name": "Fact-check the first line",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d3e42be2-b0ce-412c-9762-513f6636ad56",
+              "leftValue": "={{ $json.passed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9cf7703d-bbed-4533-a3c9-87a39ab120ef",
+      "name": "Line passed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3300,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Website text:\n\"\"\"\n{{ $json.page_text }}\n\"\"\"\n\nEarlier line: {{ $json.first_line }}\nEvidence it used: {{ $json.evidence }}\nWhat failed: {{ $json.problems }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You fix the opening line of a cold email. The earlier try failed a fact-check.\n\nReturn JSON with:\n- evidence: one sentence copied word for word from the website text, exactly as written there.\n- first_line: one sentence of at most 25 words about something specific in the evidence, written to the prospect directly. No compliments, no \"I noticed\" or \"I came across\", no exclamation marks, no mention of what we sell.\n\nFix every problem listed. If the website text has nothing specific to say, return both fields empty. Never state a fact that is not in the website text."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "feb6b388-6b9c-4f72-ba7d-89279c5f9b29",
+      "name": "AI: rewrite once",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        3520,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"evidence\": \"We opened our Cluj office in March to serve restaurants across Transylvania.\",\n  \"first_line\": \"Opening a Cluj office for restaurants across Transylvania must mean a lot of new venues to reach.\"\n}"
+      },
+      "id": "418bc9b7-feb2-4e1d-bb5a-28eee55cc84e",
+      "name": "Evidence and line",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        3700,
+        840
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The fact-check. A line passes only when the sentence it is based on really is on their website.\nfunction checkLine(line, evidence, pageText) {\n  const norm = (s) => String(s || '').toLowerCase().replace(/[‘’]/g, \"'\").replace(/[“”]/g, '\"').replace(/\\s+/g, ' ').trim();\n  const words = (s) => new Set(norm(s).match(/[a-z0-9]{5,}/g) || []);\n  const problems = [];\n  if (!line) return problems;\n  if (evidence.length < 20 || !norm(pageText).includes(norm(evidence))) problems.push('The evidence is not copied word for word from their website.');\n  if (line.split(/\\s+/).length > 25) problems.push('The line is longer than 25 words.');\n  if (/\\b(great|impressive|amazing|love|awesome|incredible|fantastic|inspiring)\\b/i.test(line)) problems.push('The line pays a compliment.');\n  if (/\\bI (noticed|came across|saw|was looking)\\b/i.test(line)) problems.push('The line starts from \"I noticed\" or similar.');\n  if (/[!\\u2014]/.test(line)) problems.push('The line has an exclamation mark or a long dash.');\n  const ev = words(evidence);\n  if (![...words(line)].some((w) => ev.has(w))) problems.push('The line is not about the evidence.');\n  return problems;\n}\n\n// Second and last try. If the rewrite still fails, the line stays empty and your campaign\n// uses the fallback in {{first_line|...}}: no line beats a made-up one.\nconst lead = $('Fact-check the first line').item.json;\nconst ai = $json.output || {};\nlet line = String(ai.first_line || '').trim();\nlet evidence = String(ai.evidence || '').trim();\nconst problems = checkLine(line, evidence, lead.page_text);\nif (problems.length) {\n  line = '';\n  evidence = '';\n}\n\nreturn { json: { ...lead, evidence, first_line: line, passed: true, problems: problems.join(' ') } };\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "435135b6-75aa-4dbb-97c5-c93d1f34a883",
+      "name": "Fact-check the rewrite",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3740,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "lead",
+        "operation": "create",
+        "email": "={{ $json.email }}",
+        "firstName": "={{ $json.first_name }}",
+        "lastName": "={{ $json.last_name }}",
+        "company": "={{ $json.company }}",
+        "title": "={{ $json.title }}",
+        "website": "={{ $json.website }}",
+        "customFields": "={{ JSON.stringify({ first_line: $json.first_line, fit_score: String($json.fit_score ?? ''), fit_reason: $json.fit_reason.slice(0, 1000), first_line_source: $json.evidence.slice(0, 1000) }) }}"
+      },
+      "id": "a5b0bd37-683f-47a1-b5a7-37e1209895a7",
+      "name": "Ballast: create lead",
+      "type": "n8n-nodes-ballast.ballast",
+      "typeVersion": 1,
+      "position": [
+        3960,
+        400
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e23ed857-312c-4acf-ab41-61cf4ecc2c08",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8fda604f-3fd5-4ea1-84dc-373158b5b473",
+      "name": "Created?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        4180,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "campaign",
+        "operation": "addLeads",
+        "campaignId": "={{ $('Settings').first().json['Ballast campaign ID'] }}",
+        "leadIds": "={{ $json.id }}"
+      },
+      "id": "5c552bf1-8a8e-4620-86d6-87a478d7a5ac",
+      "name": "Ballast: add to campaign",
+      "type": "n8n-nodes-ballast.ballast",
+      "typeVersion": 1,
+      "position": [
+        4400,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Apollo leads with fact-checked first lines, sent through Ballast\n\nFind people in Apollo, read each company's website, and add the ones who fit to a Ballast cold email campaign with an opening line written from their own site.\n\n### What's different\n- **Credits only for people worth it.** Apollo search is free. Before revealing any email we drop people Apollo has no email for, keep one person per company and skip companies already in Ballast.\n- **First lines that can't make things up.** The AI must quote the sentence from the prospect's website its line is about. A Code node checks the quote is really there. No proof, no line.\n- **Fit scored from the website**, with the reason saved on the lead.\n\n### Setup (about 10 minutes)\n1. **Apollo**: create a *Header Auth* credential, name `x-api-key`, value your Apollo API key. Pick it in both Apollo nodes.\n2. **OpenAI**: connect your key in *OpenAI model*.\n3. **Ballast**: add a Ballast credential with an API key from Settings > API keys.\n4. Edit **Settings**: your offer, your ideal customer, the minimum fit score.\n5. In your Ballast campaign, start step 1 with `{{first_line|Your fallback opening line.}}` so leads without a line still read well.\n6. Open the form (Test URL), fill it in, submit.\n\n### Costs\nAt most the Apollo credits you type in the form (1 per revealed person), plus two short OpenAI calls per person.\n",
+        "height": 1120,
+        "width": 420,
+        "color": 4
+      },
+      "id": "a963f92d-8b7d-46c5-962c-baf821f7955c",
+      "name": "About this template",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Who to find\nFill in the form. Edit **Settings** once: what you sell, who it is for and the lowest fit score (1 to 10) that gets added.",
+        "height": 180,
+        "width": 660,
+        "color": 7
+      },
+      "id": "717731e5-9c0c-4466-aca7-f35bdbf2c07c",
+      "name": "Step 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Free filters before any credit\nApollo's people search costs nothing and returns no emails. We keep people Apollo has an email for, one per company (the most senior), and skip companies that are already leads in Ballast. Only then do we pay.",
+        "height": 180,
+        "width": 880,
+        "color": 7
+      },
+      "id": "fd211962-96c4-4d75-89e0-ca5124cc8fcf",
+      "name": "Step 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        620,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Reveal emails and read the website\nBulk enrichment, 10 people a call and 1 Apollo credit each. Only verified work emails go on. Then we fetch each company's homepage as plain text.",
+        "height": 180,
+        "width": 860,
+        "color": 7
+      },
+      "id": "72d228d0-7cdf-46e0-9205-d7b3740bbadc",
+      "name": "Step 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Score the fit, write the line\nThe AI scores the company against your Settings and writes one opening line. It must also copy, word for word, the sentence from their site the line is about. Companies below your fit score stop here.",
+        "height": 240,
+        "width": 880,
+        "color": 7
+      },
+      "id": "73c2c54f-1c88-4542-a255-4b6776051bce",
+      "name": "Step 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2380,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5. Fact-check (the part other templates skip)\nCode checks that the quoted sentence really is on their site, and that the line has no compliments, no \"I noticed\", no exclamation marks and stays under 25 words. A failed line gets one rewrite. Fails again: it is left empty and Ballast uses your fallback.",
+        "height": 240,
+        "width": 880,
+        "color": 7
+      },
+      "id": "7b230f8a-a912-44f8-bba0-36b3e8b08133",
+      "name": "Step 5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3040,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 6. Into your Ballast campaign\nEach lead is created with `first_line`, `fit_score`, `fit_reason` and `first_line_source` as custom fields, then added to the campaign. Suppressed addresses are skipped by Ballast.",
+        "height": 180,
+        "width": 680,
+        "color": 7
+      },
+      "id": "9e19edf4-c8fc-4680-963b-4d9f7bc8604b",
+      "name": "Step 6",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3920,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Describe who to find": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Build Apollo search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Apollo search": {
+      "main": [
+        [
+          {
+            "node": "Apollo: search people (free)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apollo: search people (free)": {
+      "main": [
+        [
+          {
+            "node": "Pick one person per company",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick one person per company": {
+      "main": [
+        [
+          {
+            "node": "Ballast: company already a lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ballast: company already a lead?": {
+      "main": [
+        [
+          {
+            "node": "Skip known companies, batch by 10",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip known companies, batch by 10": {
+      "main": [
+        [
+          {
+            "node": "Apollo: reveal work emails (1 credit each)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apollo: reveal work emails (1 credit each)": {
+      "main": [
+        [
+          {
+            "node": "One item per person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per person": {
+      "main": [
+        [
+          {
+            "node": "Verified work emails only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified work emails only": {
+      "main": [
+        [
+          {
+            "node": "Read their website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read their website": {
+      "main": [
+        [
+          {
+            "node": "Clean page text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean page text": {
+      "main": [
+        [
+          {
+            "node": "AI: score fit and write first line",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: score fit and write first line": {
+      "main": [
+        [
+          {
+            "node": "Good fit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Good fit?": {
+      "main": [
+        [
+          {
+            "node": "Fact-check the first line",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fact-check the first line": {
+      "main": [
+        [
+          {
+            "node": "Line passed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Line passed?": {
+      "main": [
+        [
+          {
+            "node": "Ballast: create lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI: rewrite once",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: rewrite once": {
+      "main": [
+        [
+          {
+            "node": "Fact-check the rewrite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fact-check the rewrite": {
+      "main": [
+        [
+          {
+            "node": "Ballast: create lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ballast: create lead": {
+      "main": [
+        [
+          {
+            "node": "Created?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Created?": {
+      "main": [
+        [
+          {
+            "node": "Ballast: add to campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI: score fit and write first line",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "AI: rewrite once",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fit, evidence and line": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI: score fit and write first line",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evidence and line": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI: rewrite once",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
