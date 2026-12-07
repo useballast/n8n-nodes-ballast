@@ -791,7 +791,7 @@ export class Ballast implements INodeType {
 									...(country ? { country } : {}),
 									...(timezone ? { timezone } : {}),
 									...(listId ? { listId } : {}),
-									...(customFields ? { customFields } : {}),
+									...(customFields ? { custom: customFields } : {}),
 								},
 								json: true,
 							},
