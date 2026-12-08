@@ -8,11 +8,18 @@ Connect cold email sequences, lead lists, mailbox warmup health, and real-time U
 
 ## Installation
 
-### In n8n UI
-1. Go to **Settings > Community Nodes** in your n8n workspace.
+Ballast is a **verified community node**: n8n reviewed it, and it works on n8n Cloud as well as self-hosted n8n.
+
+### n8n Cloud
+1. Open a workflow and click **+** (or press Tab) to open the nodes panel.
+2. Search for **Ballast** and add it to the canvas.
+
+If it doesn't show up, an instance owner turns on **Verified community nodes** in the Admin Panel, then restarts the instance.
+
+### Self-hosted n8n (UI)
+1. Go to **Settings > Community Nodes**.
 2. Click **Install a community node**.
-3. Enter `n8n-nodes-ballast` as the npm package name.
-4. Agree to the risks of community nodes and click **Install**.
+3. Enter `n8n-nodes-ballast` and click **Install**.
 
 ### Self-hosted CLI / Docker
 In your n8n root directory or inside your Docker volume:
@@ -29,7 +36,7 @@ Restart your n8n instance once the package is installed.
 
 The node authenticates with a Ballast workspace API key.
 
-1. Open your workspace settings at [ballast.to/settings/api-keys](https://ballast.to/settings/api-keys).
+1. In your [Ballast](https://ballast.to/dashboard) dashboard, open **Settings > API keys**.
 2. Generate an API key (starts with `bl_`).
 3. In n8n, create a new **Ballast API** credential and paste your API key.
 4. Base URL defaults to `https://ballast.to/api/v1`. Keep the default unless you are routing through a proxy.
